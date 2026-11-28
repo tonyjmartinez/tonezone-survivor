@@ -49,7 +49,7 @@ cv.addEventListener('pointerdown', e => {
 });
 cv.addEventListener('pointermove', e => { if (touch && e.pointerId === touch.id) { touch.x = e.clientX; touch.y = e.clientY; } });
 const endTouch = e => { if (touch && e.pointerId === touch.id) touch = null; };
-addEventListener('pointerup', endTouch); addEventListener('pointercancel', endTouch);
+addEventListener('pointerup', e => { unlockAudio(); endTouch(e); }); addEventListener('pointercancel', endTouch);
 // Auto-pause when the tab/app goes to the background (phone lock, app switch).
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') { state = 'pause'; touch = null; } syncAmbience(); });
 
@@ -158,7 +158,7 @@ function unlockAudio() {
   if (muted || typeof AudioContext === 'undefined') return;
   try {
     ac = ac || new AudioContext();
-    if (ac.state === 'suspended') ac.resume().catch(() => {});
+    if (ac.state === 'suspended' || ac.state === 'interrupted') ac.resume().catch(() => {});
   } catch (err) { muted = true; }
 }
 function stopAmbience() {

@@ -5,11 +5,22 @@ const { check } = require('../tools/package-game.cjs');
 const { chromium } = require('playwright');
 (async () => {
   const manifest = check();
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || chromium.executablePath() });
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || chromium.executablePath(), args: ['--autoplay-policy=document-user-activation-required'] });
   try {
     for (const entry of ['../index.html', '../mobile/assets/game/index.html']) {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
       const errors = [], remote = [];
+      await page.addInitScript(() => {
+        const NativeAudioContext = window.AudioContext;
+        window.AudioContext = class extends NativeAudioContext {
+          constructor(...args) { super(...args); window.testAudio = this; window.droneStarted = false; }
+          createOscillator() {
+            const o = super.createOscillator(), start = o.start.bind(o);
+            o.start = (...args) => { if (o.frequency.value === 55) window.droneStarted = true; return start(...args); };
+            return o;
+          }
+        };
+      });
       page.on('pageerror', error => errors.push(error.message));
       page.on('request', request => { if (/^https?:/.test(request.url())) remote.push(request.url()); });
       await page.goto('file://' + path.resolve(__dirname, entry));
@@ -20,6 +31,9 @@ const { chromium } = require('playwright');
         }, expression);
         await page.touchscreen.tap(point.x, point.y);
       };
+      await tap('__tzs.titleLayout().start');
+      await page.waitForFunction(() => window.testAudio?.state === 'running' && window.droneStarted);
+      await page.reload();
       await tap('__tzs.titleLayout().right');
       assert.equal(await page.evaluate(() => __tzs.charIdx), 1);
       await tap('__tzs.titleLayout().left');
@@ -27,6 +41,7 @@ const { chromium } = require('playwright');
       assert.equal(await page.evaluate(() => __tzs.hard), true);
       await tap('__tzs.titleLayout().hard');
       await tap('__tzs.titleLayout().start');
+      await page.waitForFunction(() => window.testAudio?.state === 'running' && window.droneStarted);
       await page.waitForFunction(() => __tzs.G.t > .3);
       await tap('__tzs.dashBtn()');
       assert.equal(await page.evaluate(() => __tzs.G.p.dashCd > 0), true);

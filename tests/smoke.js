@@ -445,7 +445,7 @@ try {
     window.audioVoices = [];
     const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
     window.AudioContext = class {
-      constructor() { this.state = 'suspended'; this.currentTime = 1; this.destination = {}; }
+      constructor() { window.testAudio = this; this.state = 'suspended'; this.currentTime = 1; this.destination = {}; }
       resume() { this.state = 'running'; return Promise.resolve(); }
       createGain() { return { gain: param(), connect() {}, disconnect() {} }; }
       createOscillator() {
@@ -467,6 +467,7 @@ try {
     const count = audioVoices.length; key('x'); out.noRepeat = count === audioVoices.length;
     key('m'); out.mute = drones() === 0; key('m'); out.unmute = drones() === 2;
     key('p'); out.pause = drones() === 0; key('p'); out.resume = drones() === 2;
+    testAudio.state = 'interrupted'; key('x'); out.interrupted = testAudio.state === 'running' && drones() === 2;
     t.state = 'levelup'; key('x'); out.levelup = drones() === 0;
     t.state = 'dead'; key('x'); out.dead = drones() === 0;
     key('Enter'); out.restart = t.G.nextBell === 18 && drones() === 2;
