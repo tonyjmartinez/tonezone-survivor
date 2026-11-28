@@ -438,6 +438,45 @@ try {
     return { base, crop: t.lights - base, night: a[2] > a[0], blood: m[0] > m[2] * 2, dawn: d[3] < a[3] && d[3] < m[3] };
   });
   if (lt.base < 1 || lt.crop < 1 || !lt.night || !lt.blood || !lt.dawn) { console.log('lighting failed', JSON.stringify(lt)); errs.push('lighting'); }
+  // Deterministic audio graph: no autoplay, two drone voices, occasional bell, lifecycle cleanup.
+  const ap = await b.newPage();
+  await ap.addInitScript(() => {
+    window.requestAnimationFrame = () => {};
+    window.audioVoices = [];
+    const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+    window.AudioContext = class {
+      constructor() { this.state = 'suspended'; this.currentTime = 1; this.destination = {}; }
+      resume() { this.state = 'running'; return Promise.resolve(); }
+      createGain() { return { gain: param(), connect() {}, disconnect() {} }; }
+      createOscillator() {
+        const o = { frequency: param(), connect() {}, disconnect() {}, start() {}, stop(at) { if (at === undefined) { this.stopped = true; if (this.onended) this.onended(); } } };
+        window.audioVoices.push(o); return o;
+      }
+    };
+  });
+  await ap.goto('file://' + path.resolve(__dirname, '../index.html'));
+  const audio = await ap.evaluate(() => {
+    const t = window.__tzs, out = {};
+    const key = k => dispatchEvent(new KeyboardEvent('keydown', { key: k }));
+    const drones = () => audioVoices.filter(o => [55, 82.5].includes(o.frequency.value) && !o.stopped).length;
+    out.autoplay = audioVoices.length === 0;
+    key('Enter'); out.drone = drones() === 2;
+    key('x'); out.reuse = drones() === 2;
+    t.G.t = 18; key('x');
+    out.bell = audioVoices.filter(o => [220, 587].includes(o.frequency.value)).length === 2 && t.G.nextBell >= 46 && t.G.nextBell < 60;
+    const count = audioVoices.length; key('x'); out.noRepeat = count === audioVoices.length;
+    key('m'); out.mute = drones() === 0; key('m'); out.unmute = drones() === 2;
+    key('p'); out.pause = drones() === 0; key('p'); out.resume = drones() === 2;
+    t.state = 'levelup'; key('x'); out.levelup = drones() === 0;
+    t.state = 'dead'; key('x'); out.dead = drones() === 0;
+    key('Enter'); out.restart = t.G.nextBell === 18 && drones() === 2;
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    out.hidden = drones() === 0 && t.state === 'pause';
+    return out;
+  });
+  if (Object.values(audio).some(v => !v)) { console.log('ambience failed', audio); errs.push('ambience'); }
+  await ap.close();
   // sprite-sheet review page renders without errors
   const sheetErrs = [];
   const sp = await b.newPage({ viewport: { width: 390, height: 844 } });
