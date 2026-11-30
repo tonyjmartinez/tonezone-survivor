@@ -16,7 +16,7 @@ resize();
 
 // ---------- input ----------
 const keys = {};
-addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; onKey(e.key.toLowerCase()); });
+addEventListener('keydown', e => { unlockAudio(); keys[e.key.toLowerCase()] = true; onKey(e.key.toLowerCase()); syncAmbience(); });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 let touch = null; // {sx,sy,x,y}
 // On-screen dash button (touch has no Shift/Space): 64px circle bottom-right, 48px+ hit target.
@@ -36,6 +36,7 @@ function pauseBtn() { return { x: W - 62, y: 88, w: 52, h: 52 }; }
 // The joystick follows ONE finger (by pointerId). A second finger on DASH or PAUSE must not move it
 // or end it; before this, the dash finger hijacked the stick and the dash aimed at the button.
 cv.addEventListener('pointerdown', e => {
+  unlockAudio();
   if (e.pointerType === 'touch') touchUi = true;
   if (state === 'play' && inRect(pauseBtn(), e.clientX, e.clientY)) { state = 'pause'; return; }
   if (state === 'play' && touchUi && hitNextSeed(e.clientX, e.clientY)) { onKey('c'); return; }
@@ -48,9 +49,9 @@ cv.addEventListener('pointerdown', e => {
 });
 cv.addEventListener('pointermove', e => { if (touch && e.pointerId === touch.id) { touch.x = e.clientX; touch.y = e.clientY; } });
 const endTouch = e => { if (touch && e.pointerId === touch.id) touch = null; };
-addEventListener('pointerup', endTouch); addEventListener('pointercancel', endTouch);
+addEventListener('pointerup', e => { unlockAudio(); endTouch(e); }); addEventListener('pointercancel', endTouch);
 // Auto-pause when the tab/app goes to the background (phone lock, app switch).
-document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') { state = 'pause'; touch = null; } });
+document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') { state = 'pause'; touch = null; } syncAmbience(); });
 
 // ---------- data ----------
 const WEAPONS = {
@@ -134,10 +135,11 @@ function toggleHard() { hard = !hard; try { localStorage.setItem('tzs_hard', har
 function pickChar(d) { charIdx = (charIdx + d + CHARS.length) % CHARS.length; try { localStorage.setItem('tzs_char', charIdx); } catch (err) {} }
 
 function newGame() {
+  stopAmbience();
   const mu = loadMeta(), ch = CHARS[charIdx];
   G = {
     t: 0, kills: 0, spawnAcc: 0, nextBoss: BOSS_EVERY, nextHorde: HORDE_EVERY, hordeBanner: 0, bannerText: '', events: 0, lane: null,
-    cam: { x: 0, y: 0 },
+    nextBell: 18, cam: { x: 0, y: 0 },
     p: { x: 0, y: 0, r: 10, hp: 120 + ch.hp + 10 * (mu.hp || 0), maxHp: 120 + ch.hp + 10 * (mu.hp || 0), speed: 140 * ch.spd * (1 + 0.03 * (mu.spd || 0)), dmgMul: ch.dmg * (1 + 0.05 * (mu.dmg || 0)), magnet: 60, cdMul: 1, hurt: 0, dashT: 0, dashCd: 0, face: { x: 1, y: 0 }, xp: 0, lvl: 1, need: 3, zapSplash: ch.zapSplash || 0 },
     w: { [ch.w]: 1 }, pa: {},
     enemies: [], shots: [], gems: [], booms: [], mines: [], bolts: [], hearts: [], vacs: [], bombs: [], ices: [], freeze: 0, chests: [], parts: [], shake: 0, fx: [], mineFx: [], texts: [],
@@ -151,6 +153,42 @@ function newGame() {
 
 // ---------- sound (WebAudio bleeps; M toggles mute) ----------
 let ac = null, muted = false, lastSfx = 0;
+let ambience = null;
+function unlockAudio() {
+  if (muted || typeof AudioContext === 'undefined') return;
+  try {
+    ac = ac || new AudioContext();
+    if (ac.state === 'suspended' || ac.state === 'interrupted') ac.resume().catch(() => {});
+  } catch (err) { muted = true; }
+}
+function stopAmbience() {
+  if (!ambience) return;
+  for (const o of ambience.voices) { o.stop(); o.disconnect(); }
+  ambience.bus.disconnect(); ambience = null;
+}
+function syncAmbience() {
+  if (muted || state !== 'play' || document.hidden || !ac || ac.state !== 'running') { stopAmbience(); return; }
+  try {
+    if (!ambience) {
+      const bus = ac.createGain(); bus.gain.value = 1; bus.connect(ac.destination);
+      ambience = { bus, voices: new Set() };
+      for (const freq of [55, 82.5]) ambientTone(freq, 0.008);
+    }
+    if (G.t >= G.nextBell) {
+      G.nextBell = G.t + 28 + Math.random() * 14;
+      for (const [freq, vol] of [[220, 0.025], [587, 0.008]]) ambientTone(freq, vol, 4);
+    }
+  } catch (err) { stopAmbience(); muted = true; }
+}
+function ambientTone(freq, vol, dur = 0) {
+  const a = ambience, now = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+  o.type = 'sine'; o.frequency.value = freq;
+  g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(vol, now + 0.1);
+  if (dur) g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+  o.connect(g); g.connect(a.bus); a.voices.add(o);
+  o.onended = () => { a.voices.delete(o); o.disconnect(); g.disconnect(); };
+  o.start(now); if (dur) o.stop(now + dur);
+}
 function sfx(freq, dur = 0.08, type = 'square', vol = 0.04) {
   if (muted || typeof AudioContext === 'undefined') return;
   try {
@@ -1350,6 +1388,7 @@ function frame(now) {
   if (state === 'play') { if (G.hitstop > 0) G.hitstop -= dt; else update(dt); }
   if (G && state === 'levelup') G.lvlT += dt;
   if (G && G.xpPulse > 0) G.xpPulse -= dt;
+  syncAmbience();
   render();
   requestAnimationFrame(frame);
 }
