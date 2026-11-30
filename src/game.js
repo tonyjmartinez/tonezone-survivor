@@ -944,10 +944,31 @@ function drawEnemy(e) {
   const col = e.ally ? '#a5f3fc' : e.color, spr = ENEMY_SPR[kk + col] || (ENEMY_SPR[kk + col] = S.variant(kk, col));
   const f = Math.floor(G.t * (e.kind === 'bat' || e.kind === 'wisp' ? 12 : 7) + e.x * 0.07);
   const k = e.sc || (e.boss ? 2 : e.elite ? (e.r <= 19 ? 3 : 4) : e.r <= 15 ? 2 : 3);
-  if (e.elite) { ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.lineDashOffset = -G.t * 20; ctx.beginPath(); ctx.arc(e.x, e.y, k * 8 + 4, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+  if (e.elite) {
+    ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.lineDashOffset = -G.t * 20;
+    ctx.beginPath(); ctx.arc(e.x, e.y, k * 8 + 4, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    // Three chunky crown pixels keep elites readable when the gold ring overlaps a crowd.
+    const cy = e.y - k * 8 - 8, cw = Math.max(3, k * 2);
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(Math.round(e.x - cw * 2), Math.round(cy), cw, cw * 2);
+    ctx.fillRect(Math.round(e.x - cw / 2), Math.round(cy - cw), cw, cw * 3);
+    ctx.fillRect(Math.round(e.x + cw), Math.round(cy), cw, cw * 2);
+    ctx.fillRect(Math.round(e.x - cw * 2), Math.round(cy + cw * 2), cw * 4, cw);
+  }
   if (e.ally) { ctx.strokeStyle = 'rgba(165,243,252,0.7)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(e.x, e.y, k * 8 + 2, 0, 7); ctx.stroke(); ctx.globalAlpha = 0.8; }
   S.drawSprite(ctx, spr, 'walk', f, e.x, e.y, k, { flash: e.flash > 0 });
   ctx.globalAlpha = 1;
+}
+function drawBannerArt(x, y, lane) {
+  ctx.save(); ctx.translate(Math.round(x), Math.round(y));
+  ctx.fillStyle = lane ? '#67e8f9' : '#f87171';
+  if (lane) {
+    for (const d of [-1, 0, 1]) { ctx.fillRect(d * 7 - 2, -2, 5, 4); ctx.fillRect(d * 7 + (d < 0 ? -5 : 2), -7, 3, 14); }
+  } else {
+    ctx.fillRect(-10, -8, 20, 16); ctx.fillStyle = '#0b1020';
+    ctx.fillRect(-6, -3, 4, 4); ctx.fillRect(2, -3, 4, 4); ctx.fillRect(-4, 5, 8, 3);
+  }
+  ctx.restore();
 }
 // Pixel chevrons on the edge the swarm enters from, centred on the lane band; they blink during the warning.
 function drawLaneArrows(L) {
@@ -1287,7 +1308,11 @@ function render() {
   text((narrow ? 'K ' : 'Kills ') + G.kills, W - 16, 46, 14, '#fff', 'right', rw - 12);
   const dashTxt = p.dashCd > 0 ? 'Dash ' + p.dashCd.toFixed(1) : (narrow ? 'Dash OK' : 'Dash READY');
   text(dashTxt, W - 16, 70, 14, p.dashCd > 0 ? '#94a3b8' : '#6ee7b7', 'right', rw - 12);
-  if (G.hordeBanner > 0) wrapLines(G.bannerText, W - 24, 2).forEach((l, i) => text(l, W / 2, (narrow ? Math.round(H * 0.28) : 104) + i * 22, 22, '#f87171', 'center', W - 24)); // wrap, never shrink to 1x
+  if (G.hordeBanner > 0) {
+    const by = narrow ? Math.round(H * 0.28) : 104, laneBanner = G.bannerText.indexOf('STAMPEDE') >= 0;
+    drawBannerArt(28, by - 7, laneBanner); drawBannerArt(W - 28, by - 7, laneBanner);
+    wrapLines(G.bannerText, W - 62, 2).forEach((l, i) => text(l, W / 2, by + i * 22, 22, laneBanner ? '#67e8f9' : '#f87171', 'center', W - 62)); // wrap, never shrink to 1x
+  }
   if (G.lane) drawLaneArrows(G.lane);
   { const pb = pauseBtn(); ctx.fillStyle = 'rgba(8,12,30,0.62)'; ctx.fillRect(pb.x, pb.y, pb.w, pb.h); ctx.strokeStyle = 'rgba(251,191,36,0.35)'; ctx.lineWidth = 1; ctx.strokeRect(pb.x + 0.5, pb.y + 0.5, pb.w - 1, pb.h - 1);
     ctx.fillStyle = '#e2e8f0'; ctx.fillRect(pb.x + 16, pb.y + 14, 6, 24); ctx.fillRect(pb.x + 30, pb.y + 14, 6, 24); }
